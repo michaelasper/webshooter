@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" shape-rendering="crispEdges">
+  <rect width="64" height="64" rx="8" fill="#0b1020"/>
+  <!-- Barrel -->
+  <rect x="10" y="18" width="36" height="10" fill="#cfd6e6"/>
+  <rect x="46" y="20" width="6" height="6" fill="#f7f9ff"/>
+  <rect x="14" y="22" width="20" height="4" fill="#7bd6ff"/>
+  <!-- Body -->
+  <rect x="12" y="28" width="32" height="12" fill="#4a5670"/>
+  <rect x="44" y="30" width="6" height="8" fill="#2a3142"/>
+  <rect x="24" y="32" width="8" height="4" fill="#1e2433"/>
+  <!-- Trigger + guard -->
+  <rect x="26" y="36" width="6" height="6" fill="#131825"/>
+  <rect x="22" y="38" width="6" height="4" fill="#2a3142"/>
+  <!-- Grip -->
+  <rect x="32" y="40" width="12" height="16" fill="#5c3624"/>
+  <rect x="34" y="44" width="8" height="8" fill="#7a422a"/>
+  <rect x="36" y="48" width="4" height="8" fill="#c6894f"/>
+  <!-- Shadow -->
+  <rect x="8" y="50" width="28" height="4" fill="#0f1422" opacity="0.75"/>
+</svg>
