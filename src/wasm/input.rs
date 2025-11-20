@@ -22,6 +22,7 @@ struct InputState {
     crouch: bool,
     pointer_locked: bool,
     look_delta: Vec2,
+    fire_once: bool,
 }
 
 pub struct InputController {
@@ -106,14 +107,7 @@ impl InputController {
         // Request pointer lock on click.
         {
             let canvas_for_lock = canvas.clone();
-            let closure = Closure::wrap(Box::new(move |event: web_sys::Event| {
-                event.prevent_default();
-                let _ = canvas_for_lock.request_pointer_lock();
-            }) as Box<dyn FnMut(_)>);
-            canvas
-                .add_event_listener_with_callback("click", closure.as_ref().unchecked_ref())
-                .map_err(|e| JsValue::from(e))?;
-            listeners.push(closure);
+            attach_fire_listener(&canvas_for_lock, state.clone(), &mut listeners)?;
         }
 
         Ok(Self {
@@ -128,6 +122,8 @@ impl InputController {
         let strafe = axis(state.right, state.left);
         let look_delta = state.look_delta;
         state.look_delta = Vec2::ZERO;
+        let fire = state.fire_once;
+        state.fire_once = false;
 
         InputFrame {
             forward,
@@ -136,7 +132,7 @@ impl InputController {
             jump: state.jump,
             sprint: state.sprint,
             crouch: state.crouch,
-            fire: false,
+            fire,
             use_action: false,
         }
     }
@@ -159,4 +155,25 @@ fn apply_key(state: &mut InputState, code: &str, pressed: bool) {
         "ControlLeft" | "ControlRight" => state.crouch = pressed,
         _ => {}
     }
+}
+
+fn attach_fire_listener(
+    canvas: &HtmlCanvasElement,
+    state: Rc<RefCell<InputState>>,
+    listeners: &mut Vec<Closure<dyn FnMut(web_sys::Event)>>,
+) -> Result<(), JsValue> {
+    let canvas_for_lock = canvas.clone();
+    let closure = Closure::wrap(Box::new(move |event: web_sys::Event| {
+        let event: web_sys::MouseEvent = event.unchecked_into();
+        if event.button() == 0 {
+            state.borrow_mut().fire_once = true;
+        }
+        event.prevent_default();
+        let _ = canvas_for_lock.request_pointer_lock();
+    }) as Box<dyn FnMut(_)>);
+    canvas
+        .add_event_listener_with_callback("mousedown", closure.as_ref().unchecked_ref())
+        .map_err(|e| JsValue::from(e))?;
+    listeners.push(closure);
+    Ok(())
 }

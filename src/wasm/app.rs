@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use glam::Vec2;
+use glam::{Mat4, Vec2, Vec3};
 use wasm_bindgen::prelude::Closure;
 use wasm_bindgen::JsCast;
 use web_sys::window;
@@ -20,6 +20,13 @@ pub struct App {
     accumulator: f32,
     last_time: f32,
     last_outcome: Option<FrameOutcome>,
+    projectiles: Vec<Projectile>,
+}
+
+struct Projectile {
+    position: Vec3,
+    velocity: Vec3,
+    ttl: f32,
 }
 
 impl App {
@@ -31,6 +38,7 @@ impl App {
             accumulator: 0.0,
             last_time: 0.0,
             last_outcome: None,
+            projectiles: Vec::new(),
         }
     }
 
@@ -54,12 +62,18 @@ impl App {
             input.look_delta = look_step;
             let outcome = self.game.step(&input);
             self.last_outcome = Some(outcome);
+            if input.fire {
+                self.spawn_projectile();
+            }
+            self.update_projectiles(fixed_dt);
             self.accumulator -= fixed_dt;
             steps -= 1;
         }
 
         let camera = self.game.camera_matrices(self.renderer.aspect());
-        self.renderer.update_and_render(time_s, &camera)?;
+        let projectile_mats = self.projectile_matrices();
+        self.renderer
+            .update_and_render(time_s, &camera, &projectile_mats)?;
         self.update_hud();
         Ok(())
     }
@@ -81,6 +95,34 @@ impl App {
                 outcome.speed
             ));
         }
+    }
+
+    fn spawn_projectile(&mut self) {
+        let player = self.game.state().player.clone();
+        let forward = self.game.forward_vector();
+        let origin = player.position + Vec3::Y * 0.8 + forward * 0.6;
+        let speed = 18.0;
+        self.projectiles.push(Projectile {
+            position: origin,
+            velocity: forward * speed,
+            ttl: 3.0,
+        });
+    }
+
+    fn update_projectiles(&mut self, dt: f32) {
+        self.projectiles.iter_mut().for_each(|p| {
+            p.position += p.velocity * dt;
+            p.ttl -= dt;
+        });
+        self.projectiles.retain(|p| p.ttl > 0.0);
+    }
+
+    fn projectile_matrices(&self) -> Vec<Mat4> {
+        let scale = Mat4::from_scale(Vec3::splat(0.2));
+        self.projectiles
+            .iter()
+            .map(|p| Mat4::from_translation(p.position) * scale)
+            .collect()
     }
 }
 

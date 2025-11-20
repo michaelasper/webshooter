@@ -141,6 +141,7 @@ impl Renderer {
         &mut self,
         time_s: f32,
         camera: &CameraMatrices,
+        projectiles: &[glam::Mat4],
     ) -> Result<(), wgpu::SurfaceError> {
         self.update_uniforms(time_s, camera);
 
@@ -190,6 +191,14 @@ impl Renderer {
             pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
             pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
             pass.draw_indexed(0..self.index_count, 0, 0..1);
+            for m in projectiles {
+                let uniforms = Uniforms {
+                    mvp: (*m).to_cols_array_2d(),
+                };
+                self.queue
+                    .write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
+                pass.draw_indexed(0..self.index_count, 0, 0..1);
+            }
         }
 
         self.queue.submit(Some(encoder.finish()));
