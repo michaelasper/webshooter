@@ -25,6 +25,9 @@ pub struct Renderer {
     vertex_buffer: wgpu::Buffer,
     index_buffer: wgpu::Buffer,
     index_count: u32,
+    gun_vertex_buffer: wgpu::Buffer,
+    gun_index_buffer: wgpu::Buffer,
+    gun_index_count: u32,
     uniform_buffer: wgpu::Buffer,
     uniform_bind_group: wgpu::BindGroup,
 }
@@ -99,6 +102,7 @@ impl Renderer {
         });
 
         let (vertex_buffer, index_buffer, index_count) = create_geometry(&device);
+        let (gun_vertex_buffer, gun_index_buffer, gun_index_count) = create_gun_geometry(&device);
         let (uniform_buffer, uniform_bind_group, pipeline) =
             create_pipeline(&device, &config, &shader);
 
@@ -113,6 +117,9 @@ impl Renderer {
             vertex_buffer,
             index_buffer,
             index_count,
+            gun_vertex_buffer,
+            gun_index_buffer,
+            gun_index_count,
             uniform_buffer,
             uniform_bind_group,
         })
@@ -141,6 +148,7 @@ impl Renderer {
         &mut self,
         time_s: f32,
         camera: &CameraMatrices,
+        gun_model: &glam::Mat4,
         projectiles: &[glam::Mat4],
     ) -> Result<(), wgpu::SurfaceError> {
         self.update_uniforms(time_s, camera);
@@ -191,9 +199,21 @@ impl Renderer {
             pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
             pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
             pass.draw_indexed(0..self.index_count, 0, 0..1);
+
+            // Gun viewmodel
+            let gun_uniforms = Uniforms {
+                mvp: (camera.view_projection * *gun_model).to_cols_array_2d(),
+            };
+            self.queue
+                .write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&gun_uniforms));
+            pass.set_vertex_buffer(0, self.gun_vertex_buffer.slice(..));
+            pass.set_index_buffer(self.gun_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+            pass.draw_indexed(0..self.gun_index_count, 0, 0..1);
+
+            // Projectiles
             for m in projectiles {
                 let uniforms = Uniforms {
-                    mvp: (*m).to_cols_array_2d(),
+                    mvp: (camera.view_projection * *m).to_cols_array_2d(),
                 };
                 self.queue
                     .write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
@@ -386,6 +406,102 @@ fn create_geometry(device: &wgpu::Device) -> (wgpu::Buffer, wgpu::Buffer, u32) {
 
     let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("cube-indices"),
+        contents: bytemuck::cast_slice(indices),
+        usage: wgpu::BufferUsages::INDEX,
+    });
+
+    (vertex_buffer, index_buffer, indices.len() as u32)
+}
+
+fn create_gun_geometry(device: &wgpu::Device) -> (wgpu::Buffer, wgpu::Buffer, u32) {
+    // Very low-poly "space gun": body, barrel, fins.
+    let vertices: &[Vertex] = &[
+        // Body (prism)
+        Vertex {
+            position: [-0.35, -0.15, 0.1],
+            color: [0.15, 0.18, 0.28],
+        },
+        Vertex {
+            position: [0.35, -0.15, 0.1],
+            color: [0.25, 0.3, 0.42],
+        },
+        Vertex {
+            position: [0.35, 0.15, 0.1],
+            color: [0.35, 0.4, 0.55],
+        },
+        Vertex {
+            position: [-0.35, 0.15, 0.1],
+            color: [0.2, 0.24, 0.34],
+        },
+        Vertex {
+            position: [-0.35, -0.15, -0.25],
+            color: [0.12, 0.14, 0.22],
+        },
+        Vertex {
+            position: [0.35, -0.15, -0.25],
+            color: [0.22, 0.26, 0.36],
+        },
+        Vertex {
+            position: [0.35, 0.15, -0.25],
+            color: [0.32, 0.36, 0.5],
+        },
+        Vertex {
+            position: [-0.35, 0.15, -0.25],
+            color: [0.17, 0.2, 0.3],
+        },
+        // Barrel tip
+        Vertex {
+            position: [0.4, -0.05, -0.35],
+            color: [0.8, 0.35, 0.15],
+        },
+        Vertex {
+            position: [0.4, 0.05, -0.35],
+            color: [0.9, 0.45, 0.2],
+        },
+        Vertex {
+            position: [0.55, -0.05, -0.4],
+            color: [0.95, 0.55, 0.25],
+        },
+        Vertex {
+            position: [0.55, 0.05, -0.4],
+            color: [1.0, 0.65, 0.3],
+        },
+        // Top fin
+        Vertex {
+            position: [-0.1, 0.18, -0.05],
+            color: [0.4, 0.12, 0.48],
+        },
+        Vertex {
+            position: [0.2, 0.18, -0.05],
+            color: [0.6, 0.16, 0.6],
+        },
+        Vertex {
+            position: [0.05, 0.32, -0.08],
+            color: [0.7, 0.2, 0.75],
+        },
+    ];
+
+    let indices: &[u16] = &[
+        // Body
+        0, 1, 2, 0, 2, 3, // front
+        4, 6, 5, 4, 7, 6, // back
+        4, 5, 1, 4, 1, 0, // bottom
+        3, 2, 6, 3, 6, 7, // top
+        1, 5, 6, 1, 6, 2, // right
+        4, 0, 3, 4, 3, 7, // left
+        // Barrel tip
+        8, 9, 11, 8, 11, 10, 1, 5, 8, 1, 8, 0, 0, 8, 4, 4, 8, 5, // Top fin
+        12, 13, 14,
+    ];
+
+    let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("gun-vertices"),
+        contents: bytemuck::cast_slice(vertices),
+        usage: wgpu::BufferUsages::VERTEX,
+    });
+
+    let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("gun-indices"),
         contents: bytemuck::cast_slice(indices),
         usage: wgpu::BufferUsages::INDEX,
     });

@@ -20,13 +20,7 @@ pub struct App {
     accumulator: f32,
     last_time: f32,
     last_outcome: Option<FrameOutcome>,
-    projectiles: Vec<Projectile>,
-}
-
-struct Projectile {
-    position: Vec3,
-    velocity: Vec3,
-    ttl: f32,
+    projectile_mats: Vec<Mat4>,
 }
 
 impl App {
@@ -38,7 +32,7 @@ impl App {
             accumulator: 0.0,
             last_time: 0.0,
             last_outcome: None,
-            projectiles: Vec::new(),
+            projectile_mats: Vec::new(),
         }
     }
 
@@ -60,20 +54,27 @@ impl App {
         while steps > 0 {
             let mut input = frame_input.clone();
             input.look_delta = look_step;
-            let outcome = self.game.step(&input);
-            self.last_outcome = Some(outcome);
             if input.fire {
                 self.spawn_projectile();
             }
-            self.update_projectiles(fixed_dt);
+            let outcome = self.game.step(&input);
+            self.last_outcome = Some(outcome);
             self.accumulator -= fixed_dt;
             steps -= 1;
         }
 
+        if let Some(outcome) = &self.last_outcome {
+            self.projectile_mats = outcome
+                .projectiles
+                .iter()
+                .map(|p| Mat4::from_translation(p.position) * Mat4::from_scale(Vec3::splat(0.14)))
+                .collect();
+        }
+
         let camera = self.game.camera_matrices(self.renderer.aspect());
-        let projectile_mats = self.projectile_matrices();
+        let gun_model = self.gun_model_matrix(camera.eye, camera.forward);
         self.renderer
-            .update_and_render(time_s, &camera, &projectile_mats)?;
+            .update_and_render(time_s, &camera, &gun_model, &self.projectile_mats)?;
         self.update_hud();
         Ok(())
     }
@@ -100,29 +101,24 @@ impl App {
     fn spawn_projectile(&mut self) {
         let player = self.game.state().player.clone();
         let forward = self.game.forward_vector();
-        let origin = player.position + Vec3::Y * 0.8 + forward * 0.6;
-        let speed = 18.0;
-        self.projectiles.push(Projectile {
-            position: origin,
-            velocity: forward * speed,
-            ttl: 3.0,
-        });
+        let origin =
+            player.position + Vec3::Y * self.game.config().camera.height_offset + forward * 0.6;
+        self.game.spawn_projectile(origin, forward);
     }
 
-    fn update_projectiles(&mut self, dt: f32) {
-        self.projectiles.iter_mut().for_each(|p| {
-            p.position += p.velocity * dt;
-            p.ttl -= dt;
-        });
-        self.projectiles.retain(|p| p.ttl > 0.0);
-    }
-
-    fn projectile_matrices(&self) -> Vec<Mat4> {
-        let scale = Mat4::from_scale(Vec3::splat(0.2));
-        self.projectiles
-            .iter()
-            .map(|p| Mat4::from_translation(p.position) * scale)
-            .collect()
+    fn gun_model_matrix(&self, eye: Vec3, forward: Vec3) -> Mat4 {
+        let f = forward.normalize_or_zero();
+        let right = Vec3::new(f.z, 0.0, -f.x).normalize_or_zero();
+        let up = right.cross(f).normalize_or_zero();
+        let basis = Mat4::from_cols(
+            right.extend(0.0),
+            up.extend(0.0),
+            f.extend(0.0),
+            Vec3::ZERO.extend(1.0),
+        );
+        let translation = Mat4::from_translation(eye + right * 0.25 + up * -0.15 + f * 0.3);
+        let scale = Mat4::from_scale(Vec3::splat(0.55));
+        translation * basis * scale
     }
 }
 
