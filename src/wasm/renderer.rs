@@ -102,7 +102,7 @@ impl Renderer {
         });
 
         let (vertex_buffer, index_buffer, index_count) = create_geometry(&device);
-        let (gun_vertex_buffer, gun_index_buffer, gun_index_count) = create_gun_geometry(&device);
+        let (gun_vertex_buffer, gun_index_buffer, gun_index_count) = load_gun_geometry(&device)?;
         let (uniform_buffer, uniform_bind_group, pipeline) =
             create_pipeline(&device, &config, &shader);
 
@@ -413,100 +413,56 @@ fn create_geometry(device: &wgpu::Device) -> (wgpu::Buffer, wgpu::Buffer, u32) {
     (vertex_buffer, index_buffer, indices.len() as u32)
 }
 
-fn create_gun_geometry(device: &wgpu::Device) -> (wgpu::Buffer, wgpu::Buffer, u32) {
-    // Very low-poly "space gun": body, barrel, fins.
-    let vertices: &[Vertex] = &[
-        // Body (prism)
-        Vertex {
-            position: [-0.35, -0.15, 0.1],
-            color: [0.15, 0.18, 0.28],
-        },
-        Vertex {
-            position: [0.35, -0.15, 0.1],
-            color: [0.25, 0.3, 0.42],
-        },
-        Vertex {
-            position: [0.35, 0.15, 0.1],
-            color: [0.35, 0.4, 0.55],
-        },
-        Vertex {
-            position: [-0.35, 0.15, 0.1],
-            color: [0.2, 0.24, 0.34],
-        },
-        Vertex {
-            position: [-0.35, -0.15, -0.25],
-            color: [0.12, 0.14, 0.22],
-        },
-        Vertex {
-            position: [0.35, -0.15, -0.25],
-            color: [0.22, 0.26, 0.36],
-        },
-        Vertex {
-            position: [0.35, 0.15, -0.25],
-            color: [0.32, 0.36, 0.5],
-        },
-        Vertex {
-            position: [-0.35, 0.15, -0.25],
-            color: [0.17, 0.2, 0.3],
-        },
-        // Barrel tip
-        Vertex {
-            position: [0.4, -0.05, -0.35],
-            color: [0.8, 0.35, 0.15],
-        },
-        Vertex {
-            position: [0.4, 0.05, -0.35],
-            color: [0.9, 0.45, 0.2],
-        },
-        Vertex {
-            position: [0.55, -0.05, -0.4],
-            color: [0.95, 0.55, 0.25],
-        },
-        Vertex {
-            position: [0.55, 0.05, -0.4],
-            color: [1.0, 0.65, 0.3],
-        },
-        // Top fin
-        Vertex {
-            position: [-0.1, 0.18, -0.05],
-            color: [0.4, 0.12, 0.48],
-        },
-        Vertex {
-            position: [0.2, 0.18, -0.05],
-            color: [0.6, 0.16, 0.6],
-        },
-        Vertex {
-            position: [0.05, 0.32, -0.08],
-            color: [0.7, 0.2, 0.75],
-        },
-    ];
+fn load_gun_geometry(device: &wgpu::Device) -> Result<(wgpu::Buffer, wgpu::Buffer, u32), JsValue> {
+    let gun_bytes = include_bytes!("../../models/GLB format/blaster-a.glb");
+    let (doc, buffers, _) = gltf::import_slice(gun_bytes)
+        .map_err(|e| JsValue::from_str(&format!("gltf import: {e}")))?;
 
-    let indices: &[u16] = &[
-        // Body
-        0, 1, 2, 0, 2, 3, // front
-        4, 6, 5, 4, 7, 6, // back
-        4, 5, 1, 4, 1, 0, // bottom
-        3, 2, 6, 3, 6, 7, // top
-        1, 5, 6, 1, 6, 2, // right
-        4, 0, 3, 4, 3, 7, // left
-        // Barrel tip
-        8, 9, 11, 8, 11, 10, 1, 5, 8, 1, 8, 0, 0, 8, 4, 4, 8, 5, // Top fin
-        12, 13, 14,
-    ];
+    let primitive = doc
+        .meshes()
+        .next()
+        .and_then(|m| m.primitives().next())
+        .ok_or_else(|| JsValue::from_str("no mesh in gun GLB"))?;
+
+    let reader = primitive.reader(|buffer| Some(&buffers[buffer.index()]));
+
+    let positions: Vec<[f32; 3]> = reader
+        .read_positions()
+        .ok_or_else(|| JsValue::from_str("gun mesh missing positions"))?
+        .collect();
+
+    let colors: Vec<[f32; 3]> = reader
+        .read_colors(0)
+        .map(|iter| iter.into_rgba_f32().map(|c| [c[0], c[1], c[2]]).collect())
+        .unwrap_or_else(|| vec![[0.7, 0.8, 1.0]; positions.len()]);
+
+    let vertices: Vec<Vertex> = positions
+        .iter()
+        .enumerate()
+        .map(|(i, p)| Vertex {
+            position: *p,
+            color: colors.get(i).copied().unwrap_or([0.7, 0.8, 1.0]),
+        })
+        .collect();
+
+    let indices: Vec<u16> = reader
+        .read_indices()
+        .map(|r| r.into_u32().map(|i| i as u16).collect())
+        .unwrap_or_else(|| (0..positions.len() as u16).collect());
 
     let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("gun-vertices"),
-        contents: bytemuck::cast_slice(vertices),
+        contents: bytemuck::cast_slice(&vertices),
         usage: wgpu::BufferUsages::VERTEX,
     });
 
     let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("gun-indices"),
-        contents: bytemuck::cast_slice(indices),
+        contents: bytemuck::cast_slice(&indices),
         usage: wgpu::BufferUsages::INDEX,
     });
 
-    (vertex_buffer, index_buffer, indices.len() as u32)
+    Ok((vertex_buffer, index_buffer, indices.len() as u32))
 }
 
 fn create_depth_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
